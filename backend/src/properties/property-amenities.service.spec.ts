@@ -3,9 +3,11 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { vi } from 'vitest';
+
 import { PropertyAmenitiesService } from './property-amenities.service.js';
 import { Property } from './property.entity.js';
 import { Amenity } from '../amenities/amenity.entity.js';
@@ -26,7 +28,30 @@ describe('PropertyAmenitiesService', () => {
   const wifi = { id: 1, name: 'WiFi' };
   const pool = { id: 2, name: 'Piscina' };
 
-  const buildProperty = () => ({ id: 1, name: 'Apto', amenities: [{ ...wifi }] });
+  const owner = {
+    userId: 5,
+    email: 'dueno@test.com',
+    role: 'landlord',
+  };
+
+  const otherLandlord = {
+    userId: 6,
+    email: 'otro@test.com',
+    role: 'landlord',
+  };
+
+  const admin = {
+    userId: 9,
+    email: 'admin@test.com',
+    role: 'admin',
+  };
+
+  const buildProperty = () => ({
+    id: 1,
+    name: 'Apto',
+    ownerId: 5,
+    amenities: [{ ...wifi }],
+  });
 
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -67,7 +92,7 @@ describe('PropertyAmenitiesService', () => {
     amenityRepository.findOneBy.mockResolvedValue(pool);
     propertyRepository.save.mockResolvedValue({});
 
-    const result = await service.add(1, 2);
+    const result = await service.add(1, 2, owner);
 
     expect(result).toHaveLength(2);
     expect(propertyRepository.save).toHaveBeenCalled();
@@ -77,32 +102,39 @@ describe('PropertyAmenitiesService', () => {
     propertyRepository.findOne.mockResolvedValue(buildProperty());
     amenityRepository.findOneBy.mockResolvedValue(null);
 
-    await expect(service.add(1, 999)).rejects.toThrow(NotFoundException);
+    await expect(service.add(1, 999, owner)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('should reject an amenity that the property already has', async () => {
     propertyRepository.findOne.mockResolvedValue(buildProperty());
     amenityRepository.findOneBy.mockResolvedValue(wifi);
 
-    await expect(service.add(1, 1)).rejects.toThrow(ConflictException);
+    await expect(service.add(1, 1, owner)).rejects.toThrow(ConflictException);
   });
 
   it('should remove an amenity from a property', async () => {
     propertyRepository.findOne.mockResolvedValue(buildProperty());
     propertyRepository.save.mockResolvedValue({});
 
-    const result = await service.remove(1, 1);
+    const result = await service.remove(1, 1, owner);
 
     expect(propertyRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ amenities: [] }),
     );
-    expect(result).toEqual({ message: 'Amenity quitado de la propiedad' });
+
+    expect(result).toEqual({
+      message: 'Amenity quitado de la propiedad',
+    });
   });
 
   it('should throw when removing an amenity the property does not have', async () => {
     propertyRepository.findOne.mockResolvedValue(buildProperty());
 
-    await expect(service.remove(1, 2)).rejects.toThrow(NotFoundException);
+    await expect(service.remove(1, 2, owner)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('should replace all the amenities of a property', async () => {
@@ -110,7 +142,7 @@ describe('PropertyAmenitiesService', () => {
     amenityRepository.find.mockResolvedValue([wifi, pool]);
     propertyRepository.save.mockResolvedValue({});
 
-    const result = await service.setAll(1, [1, 2, 2]);
+    const result = await service.setAll(1, [1, 2, 2], owner);
 
     expect(result).toEqual([wifi, pool]);
   });
@@ -119,7 +151,7 @@ describe('PropertyAmenitiesService', () => {
     propertyRepository.findOne.mockResolvedValue(buildProperty());
     propertyRepository.save.mockResolvedValue({});
 
-    const result = await service.setAll(1, []);
+    const result = await service.setAll(1, [], admin);
 
     expect(amenityRepository.find).not.toHaveBeenCalled();
     expect(result).toEqual([]);
@@ -127,16 +159,34 @@ describe('PropertyAmenitiesService', () => {
 
   it('should reject amenityIds that is not a list', async () => {
     await expect(
-      service.setAll(1, 'x' as unknown as number[]),
+      service.setAll(1, 'x' as unknown as number[], owner),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('should reject another landlord', async () => {
+    propertyRepository.findOne.mockResolvedValue(buildProperty());
+
+    await expect(
+      service.setAll(1, [1], otherLandlord),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.add(1, 2, otherLandlord),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.remove(1, 1, otherLandlord),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(propertyRepository.save).not.toHaveBeenCalled();
   });
 
   it('should reject amenities that do not exist', async () => {
     propertyRepository.findOne.mockResolvedValue(buildProperty());
     amenityRepository.find.mockResolvedValue([wifi]);
 
-    await expect(service.setAll(1, [1, 999])).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(
+      service.setAll(1, [1, 999], owner),
+    ).rejects.toThrow(NotFoundException);
   });
 });

@@ -1,9 +1,11 @@
+
 import {
   BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcryptjs';
@@ -13,6 +15,9 @@ import { Role } from '../roles/role.entity.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { RoleName } from '../common/enums/role-name.enum.js';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 6;
 
 @Injectable()
 export class UsersService {
@@ -24,16 +29,19 @@ export class UsersService {
     private readonly rolesRepository: Repository<Role>,
   ) {}
 
-  private hidePassword(user: User) {
-    const { password, ...result } = user;
+  private hidePrivateData(user: User) {
+    const {
+      password: _password,
+      passwordResetTokenHash: _resetTokenHash,
+      passwordResetExpiresAt: _resetExpiresAt,
+      ...result
+    } = user;
 
     return result;
   }
 
   private async findEntity(id: number) {
-    const user = await this.usersRepository.findOneBy({
-      id,
-    });
+    const user = await this.usersRepository.findOneBy({ id });
 
     if (!user) {
       throw new NotFoundException(
@@ -42,6 +50,47 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  private cleanText(value: unknown, field: string) {
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new BadRequestException(
+        `${field} no puede estar vacío`,
+      );
+    }
+
+    return value.trim();
+  }
+
+  private cleanEmail(value: unknown) {
+    const email = this.cleanText(value, 'email').toLowerCase();
+
+    if (!EMAIL_PATTERN.test(email)) {
+      throw new BadRequestException('El correo no es válido');
+    }
+
+    return email;
+  }
+
+  private checkPassword(value: unknown) {
+    if (
+      typeof value !== 'string' ||
+      value.length < MIN_PASSWORD_LENGTH
+    ) {
+      throw new BadRequestException(
+        'La contraseña debe tener al menos 6 caracteres',
+      );
+    }
+
+    return value;
+  }
+
+  private checkNotSelf(id: number, currentUserId: number) {
+    if (id === currentUserId) {
+      throw new BadRequestException(
+        'No puedes hacer esta acción sobre tu propia cuenta',
+      );
+    }
   }
 
   async create(createUserDto: CreateUserDto) {
@@ -56,35 +105,36 @@ export class UsersService {
       );
     }
 
-    const exists =
-      await this.usersRepository.findOneBy({
-        email: createUserDto.email,
-      });
-
-    if (exists) {
-      throw new ConflictException(
-        'El correo ya está registrado',
-      );
-    }
-
-    const studentRole =
-      await this.rolesRepository.findOneBy({
-        name: RoleName.STUDENT,
-      });
-
-    const hashedPassword = await bcrypt.hash(
-      createUserDto.password,
-      10,
+    const email = this.cleanEmail(createUserDto.email);
+    const password = this.checkPassword(createUserDto.password);
+    const fullName = this.cleanText(
+      createUserDto.fullName,
+      'fullName',
+    );
+    const username = this.cleanText(
+      createUserDto.username,
+      'username',
     );
 
+    const exists = await this.usersRepository.findOneBy({ email });
+
+    if (exists) {
+      throw new ConflictException('El correo ya está registrado');
+    }
+
+    const studentRole = await this.rolesRepository.findOneBy({
+      name: RoleName.STUDENT,
+    });
+
     const user = this.usersRepository.create({
-      ...createUserDto,
-      password: hashedPassword,
+      email,
+      password: await bcrypt.hash(password, 10),
+      fullName,
+      username,
       roleId: studentRole?.id,
     });
 
-    const saved =
-      await this.usersRepository.save(user);
+    const saved = await this.usersRepository.save(user);
 
     return this.findOne(saved.id);
   }
@@ -94,23 +144,21 @@ export class UsersService {
       relations: {
         role: true,
       },
+      order: {
+        id: 'ASC',
+      },
     });
 
-    return users.map((user) =>
-      this.hidePassword(user),
-    );
+    return users.map((user) => this.hidePrivateData(user));
   }
 
   async findOne(id: number) {
-    const user =
-      await this.usersRepository.findOne({
-        where: {
-          id,
-        },
-        relations: {
-          role: true,
-        },
-      });
+    const user = await this.usersRepository.findOne({
+      where: { id },
+      relations: {
+        role: true,
+      },
+    });
 
     if (!user) {
       throw new NotFoundException(
@@ -118,14 +166,12 @@ export class UsersService {
       );
     }
 
-    return this.hidePassword(user);
+    return this.hidePrivateData(user);
   }
 
   findByEmail(email: string) {
     return this.usersRepository.findOne({
-      where: {
-        email,
-      },
+      where: { email },
       relations: {
         role: true,
       },
@@ -134,9 +180,7 @@ export class UsersService {
 
   findForAuth(id: number) {
     return this.usersRepository.findOne({
-      where: {
-        id,
-      },
+      where: { id },
       relations: {
         role: true,
       },
@@ -158,9 +202,7 @@ export class UsersService {
     return user;
   }
 
-  findByPasswordResetTokenHash(
-    tokenHash: string,
-  ) {
+  findByPasswordResetTokenHash(tokenHash: string) {
     return this.usersRepository.findOne({
       where: {
         passwordResetTokenHash: tokenHash,
@@ -168,25 +210,17 @@ export class UsersService {
     });
   }
 
-  async resetPassword(
-    id: number,
-    password: string,
-  ) {
+  async resetPassword(id: number, password: string) {
     const user = await this.findEntity(id);
 
-    user.password = await bcrypt.hash(
-      password,
-      10,
-    );
-
+    user.password = await bcrypt.hash(password, 10);
     user.passwordResetTokenHash = null;
     user.passwordResetExpiresAt = null;
 
     await this.usersRepository.save(user);
 
     return {
-      message:
-        'Contraseña actualizada correctamente',
+      message: 'Contraseña actualizada correctamente',
     };
   }
 
@@ -196,19 +230,44 @@ export class UsersService {
   ) {
     const user = await this.findEntity(id);
 
-    const data = {
-      ...updateUserDto,
-      id,
-    };
+    if (updateUserDto.email !== undefined) {
+      const email = this.cleanEmail(updateUserDto.email);
 
-    if (updateUserDto.password) {
-      data.password = await bcrypt.hash(
-        updateUserDto.password,
-        10,
+      if (email !== user.email) {
+        const exists = await this.usersRepository.findOneBy({
+          email,
+        });
+
+        if (exists) {
+          throw new ConflictException(
+            'El correo ya está registrado',
+          );
+        }
+      }
+
+      user.email = email;
+    }
+
+    if (updateUserDto.fullName !== undefined) {
+      user.fullName = this.cleanText(
+        updateUserDto.fullName,
+        'fullName',
       );
     }
 
-    Object.assign(user, data);
+    if (updateUserDto.username !== undefined) {
+      user.username = this.cleanText(
+        updateUserDto.username,
+        'username',
+      );
+    }
+
+    if (updateUserDto.password !== undefined) {
+      user.password = await bcrypt.hash(
+        this.checkPassword(updateUserDto.password),
+        10,
+      );
+    }
 
     await this.usersRepository.save(user);
 
@@ -218,18 +277,26 @@ export class UsersService {
   async setRole(
     id: number,
     roleId: number,
+    currentUserId: number,
   ) {
+    this.checkNotSelf(id, currentUserId);
+
+    const newRoleId = Number(roleId);
+
+    if (!Number.isInteger(newRoleId) || newRoleId < 1) {
+      throw new BadRequestException(
+        'Debes enviar un roleId válido',
+      );
+    }
+
     const user = await this.findEntity(id);
 
-    const role =
-      await this.rolesRepository.findOneBy({
-        id: roleId,
-      });
+    const role = await this.rolesRepository.findOneBy({
+      id: newRoleId,
+    });
 
     if (!role) {
-      throw new NotFoundException(
-        'Rol no encontrado',
-      );
+      throw new NotFoundException('Rol no encontrado');
     }
 
     user.roleId = role.id;
@@ -242,7 +309,10 @@ export class UsersService {
   async setActive(
     id: number,
     isActive: boolean,
+    currentUserId: number,
   ) {
+    this.checkNotSelf(id, currentUserId);
+
     const user = await this.findEntity(id);
 
     user.isActive = isActive;

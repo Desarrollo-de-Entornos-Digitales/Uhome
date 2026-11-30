@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -11,23 +12,36 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto.js';
+
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
+
 import { RoleName } from '../common/enums/role-name.enum.js';
 import type { AuthenticatedRequest } from '../auth/auth-request.interface.js';
 
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+  ) {}
 
-  private checkOwnerOrAdmin(req: AuthenticatedRequest, id: number) {
-    if (req.user.role !== RoleName.ADMIN && req.user.userId !== id) {
-      throw new ForbiddenException('No tienes permiso para esta acción');
+  private checkOwnerOrAdmin(
+    req: AuthenticatedRequest,
+    id: number,
+  ) {
+    if (
+      req.user.role !== RoleName.ADMIN &&
+      req.user.userId !== id
+    ) {
+      throw new ForbiddenException(
+        'No tienes permiso para esta acción',
+      );
     }
   }
 
@@ -50,6 +64,7 @@ export class UsersController {
     @Req() req: AuthenticatedRequest,
   ) {
     this.checkOwnerOrAdmin(req, id);
+
     return this.usersService.findOne(id);
   }
 
@@ -61,6 +76,7 @@ export class UsersController {
     @Req() req: AuthenticatedRequest,
   ) {
     this.checkOwnerOrAdmin(req, id);
+
     return this.usersService.update(id, updateUserDto);
   }
 
@@ -70,28 +86,49 @@ export class UsersController {
   updateRole(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateUserRoleDto: UpdateUserRoleDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.usersService.setRole(id, updateUserRoleDto.roleId);
+    return this.usersService.setRole(
+      id,
+      updateUserRoleDto.roleId,
+      req.user.userId,
+    );
   }
 
   @Patch(':id/deactivate')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleName.ADMIN)
-  deactivate(@Param('id', ParseIntPipe) id: number) {
-    return this.usersService.setActive(id, false);
+  deactivate(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.usersService.setActive(
+      id,
+      false,
+      req.user.userId,
+    );
   }
 
   @Patch(':id/activate')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleName.ADMIN)
-  activate(@Param('id', ParseIntPipe) id: number) {
-    return this.usersService.setActive(id, true);
+  activate(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.usersService.setActive(
+      id,
+      true,
+      req.user.userId,
+    );
   }
 
   @Delete(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleName.ADMIN)
-  remove(@Param('id', ParseIntPipe) id: number) {
+  remove(
+    @Param('id', ParseIntPipe) id: number,
+  ) {
     return this.usersService.remove(id);
   }
 }

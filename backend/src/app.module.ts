@@ -1,3 +1,4 @@
+
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
@@ -26,6 +27,7 @@ import { PassportGlobalModule } from './auth/passport-global.module.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: ['.env'],
     }),
 
     TypeOrmModule.forRootAsync({
@@ -39,9 +41,9 @@ import { PassportGlobalModule } from './auth/passport-global.module.js';
           return {
             type: 'postgres' as const,
             url: databaseUrl,
-            ssl: {
-              rejectUnauthorized: false,
-            },
+            ...(configService.get<string>('DB_SSL') === 'true'
+              ? { ssl: { rejectUnauthorized: false } }
+              : {}),
             autoLoadEntities: true,
             synchronize: true,
           };

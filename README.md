@@ -6,10 +6,8 @@ Proyecto grupal del Corte 2, desarrollado con NestJS, TypeORM y PostgreSQL.
 
 ## Integrantes
 
-- Jerónimo
-- Juan
-- Gaby
-- Lina
+- Jerónimo Escobar
+- Juan Jose Manquillo
 
 ## Despliegue
 

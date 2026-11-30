@@ -1,3 +1,6 @@
-export class UpdateUserRoleDto {
-  roleId: number;
+export class UpdateUserDto {
+email?: string;
+password?: string;
+fullName?: string;
+username?: string;
 }

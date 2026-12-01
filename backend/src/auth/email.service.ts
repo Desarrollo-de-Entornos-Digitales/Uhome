@@ -1,23 +1,25 @@
+
 import {
   Injectable,
   InternalServerErrorException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Resend } from 'resend';
 
 @Injectable()
 export class EmailService {
-  private readonly resend: Resend;
+  private readonly resend: Resend | null;
 
   constructor() {
     const apiKey = process.env.RESEND_API_KEY;
 
+    this.resend = apiKey ? new Resend(apiKey) : null;
+
     if (!apiKey) {
-      throw new Error(
-        'RESEND_API_KEY no está configurada',
+      console.warn(
+        'RESEND_API_KEY no configurada. El envío de correos está deshabilitado.',
       );
     }
-
-    this.resend = new Resend(apiKey);
   }
 
   async sendPasswordResetEmail(
@@ -25,9 +27,14 @@ export class EmailService {
     fullName: string,
     resetToken: string,
   ) {
+    if (!this.resend) {
+      throw new ServiceUnavailableException(
+        'El servicio de correo no está configurado.',
+      );
+    }
+
     const frontendUrl =
-      process.env.FRONTEND_URL ??
-      'http://localhost:3000';
+      process.env.FRONTEND_URL ?? 'http://localhost:3000';
 
     const from =
       process.env.EMAIL_FROM ??
@@ -36,51 +43,26 @@ export class EmailService {
     const resetUrl =
       `${frontendUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
 
-    const { error } =
-      await this.resend.emails.send({
-        from,
-        to: email,
-        subject: 'Reset your UHome password',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto;">
-            <h1 style="color: #ff2d25;">
-              Reset your password
-            </h1>
-
-            <p>Hi ${fullName},</p>
-
-            <p>
-              We received a request to reset the password for your UHome account.
-            </p>
-
-            <p style="margin: 32px 0;">
-              <a
-                href="${resetUrl}"
-                style="
-                  background: #ff2d25;
-                  color: white;
-                  padding: 12px 24px;
-                  border-radius: 999px;
-                  text-decoration: none;
-                  font-weight: 600;
-                "
-              >
-                Reset password
-              </a>
-            </p>
-
-            <p>
-              This link expires in 30 minutes.
-            </p>
-
-            <p>
-              If you did not request a password reset, you can ignore this email.
-            </p>
-
-            <p>UHome</p>
-          </div>
-        `,
-      });
+    const { error } = await this.resend.emails.send({
+      from,
+      to: email,
+      subject: 'Reset your UHome password',
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto;">
+          <h1 style="color: #ff2d25;">Reset your password</h1>
+          <p>Hi ${fullName},</p>
+          <p>We received a request to reset the password for your UHome account.</p>
+          <p style="margin: 32px 0;">
+            <a href="${resetUrl}" style="background: #ff2d25; color: white; padding: 12px 24px; border-radius: 999px; text-decoration: none; font-weight: 600;">
+              Reset password
+            </a>
+          </p>
+          <p>This link expires in 30 minutes.</p>
+          <p>If you did not request a password reset, you can ignore this email.</p>
+          <p>UHome</p>
+        </div>
+      `,
+    });
 
     if (error) {
       throw new InternalServerErrorException(

@@ -1,17 +1,22 @@
+
 import {
   BadRequestException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
+
 import { createHash, randomBytes } from 'node:crypto';
 
 import { UsersService } from '../users/users.service.js';
+
 import { LoginDto } from './dto/login.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+
 import { EmailService } from './email.service.js';
 
 @Injectable()
@@ -23,14 +28,19 @@ export class AuthService {
   ) {}
 
   async login(loginDto: LoginDto) {
-    if (!loginDto.email || !loginDto.password) {
+    if (
+      typeof loginDto.email !== 'string' ||
+      typeof loginDto.password !== 'string' ||
+      !loginDto.email ||
+      !loginDto.password
+    ) {
       throw new BadRequestException(
         'Debes enviar email y password',
       );
     }
 
     const user = await this.usersService.findByEmail(
-      loginDto.email,
+      loginDto.email.trim().toLowerCase(),
     );
 
     if (!user) {
@@ -65,9 +75,7 @@ export class AuthService {
     };
 
     return {
-      access_token:
-        await this.jwtService.signAsync(payload),
-
+      access_token: await this.jwtService.signAsync(payload),
       user: {
         id: user.id,
         email: user.email,
@@ -80,16 +88,14 @@ export class AuthService {
 
   logout() {
     return {
-      message:
-        'Sesión cerrada. Elimina el token en el cliente.',
+      message: 'Sesión cerrada. Elimina el token en el cliente.',
     };
   }
 
   async forgotPassword(
     forgotPasswordDto: ForgotPasswordDto,
   ) {
-    const email =
-      forgotPasswordDto.email?.trim().toLowerCase();
+    const email = forgotPasswordDto.email?.trim().toLowerCase();
 
     if (!email) {
       throw new BadRequestException(
@@ -97,8 +103,7 @@ export class AuthService {
       );
     }
 
-    const user =
-      await this.usersService.findByEmail(email);
+    const user = await this.usersService.findByEmail(email);
 
     const responseMessage =
       'Si existe una cuenta con ese correo, recibirás un enlace para restablecer tu contraseña.';
@@ -109,8 +114,7 @@ export class AuthService {
       };
     }
 
-    const resetToken =
-      randomBytes(32).toString('hex');
+    const resetToken = randomBytes(32).toString('hex');
 
     const tokenHash = createHash('sha256')
       .update(resetToken)
@@ -140,10 +144,7 @@ export class AuthService {
   async resetPassword(
     resetPasswordDto: ResetPasswordDto,
   ) {
-    const {
-      token,
-      password,
-    } = resetPasswordDto;
+    const { token, password } = resetPasswordDto;
 
     if (!token || !password) {
       throw new BadRequestException(
@@ -162,16 +163,14 @@ export class AuthService {
       .digest('hex');
 
     const user =
-      await this.usersService
-        .findByPasswordResetTokenHash(
-          tokenHash,
-        );
+      await this.usersService.findByPasswordResetTokenHash(
+        tokenHash,
+      );
 
     if (
       !user ||
       !user.passwordResetExpiresAt ||
-      user.passwordResetExpiresAt.getTime() <
-        Date.now()
+      user.passwordResetExpiresAt.getTime() < Date.now()
     ) {
       throw new BadRequestException(
         'El enlace de recuperación es inválido o ha expirado',
@@ -184,8 +183,7 @@ export class AuthService {
     );
 
     return {
-      message:
-        'Contraseña actualizada correctamente',
+      message: 'Contraseña actualizada correctamente',
     };
   }
 }

@@ -1,4 +1,3 @@
-
 import {
   Column,
   Entity,
@@ -8,8 +7,10 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+
 import { Amenity } from '../amenities/amenity.entity.js';
 import { PropertyType } from '../property-types/property-type.entity.js';
+import { User } from '../users/user.entity.js';
 
 @Entity()
 export class Property {
@@ -26,10 +27,10 @@ export class Property {
   address: string;
 
   @Column({ type: 'double precision', nullable: true })
-  latitude: number;
+  latitude: number | null;
 
   @Column({ type: 'double precision', nullable: true })
-  longitude: number;
+  longitude: number | null;
 
   @Column()
   price: number;
@@ -48,10 +49,17 @@ export class Property {
   available: boolean;
 
   @Column({ type: 'simple-array', nullable: true })
-  characteristics: string[];
+  characteristics: string[] | null;
 
   @Column({ type: 'text', nullable: true })
-  contractConditions: string;
+  contractConditions: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  ownerId: number | null;
+
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'ownerId' })
+  owner: User | null;
 
   @ManyToMany(() => Amenity)
   @JoinTable()

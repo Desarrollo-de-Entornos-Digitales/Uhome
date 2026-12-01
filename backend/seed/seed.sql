@@ -1,16 +1,25 @@
 
+-- PROTECCIÓN: si ya hay usuarios o propiedades, el seed se detiene.
+-- Para recargar una base LOCAL hay que autorizarlo con uhome.allow_reset=yes.
 BEGIN;
 
-TRUNCATE TABLE
-  review,
-  favorite,
-  vibe_analysis,
-  student_profile,
-  property_amenities_amenity,
-  property,
-  amenity,
-  "user"
-RESTART IDENTITY CASCADE;
+DO $$
+BEGIN
+  IF current_setting('uhome.allow_reset', true) IS DISTINCT FROM 'yes'
+    AND (
+      EXISTS (SELECT 1 FROM "user")
+      OR EXISTS (SELECT 1 FROM property)
+    )
+  THEN
+    RAISE EXCEPTION 'La base ya tiene datos. El seed no se ejecutó.';
+  END IF;
+
+  -- EXECUTE evita que un cliente ejecute el TRUNCATE por separado.
+EXECUTE 'TRUNCATE TABLE review, favorite, vibe_analysis, student_profile, '
+     || 'property_amenities_amenity, property, amenity, "user" '
+     || 'RESTART IDENTITY CASCADE';
+END
+$$;
 
 -- USUARIOS
 INSERT INTO "user" (
@@ -123,7 +132,8 @@ INSERT INTO property (
   "distanceToCampus",
   available,
   characteristics,
-  "contractConditions"
+  "contractConditions",
+  "ownerId"
 ) VALUES
 (
   'Apartamento Chapinero Cómodo',
@@ -136,7 +146,8 @@ INSERT INTO property (
   600,
   true,
   'Amoblado,Transporte cercano,Dos habitaciones',
-  'Contrato mínimo de seis meses. Se solicita depósito y documentación del arrendatario.'
+  'Contrato mínimo de seis meses. Se solicita depósito y documentación del arrendatario.',
+  (SELECT id FROM "user" WHERE email = 'carlos.mendoza@uhome.com')
 ),
 (
   'Casa Compartida Teusaquillo',
@@ -149,7 +160,8 @@ INSERT INTO property (
   1500,
   true,
   'Patio,Sala compartida,Cocina equipada',
-  'Habitación en vivienda compartida. Servicios y condiciones de convivencia por acordar.'
+  'Habitación en vivienda compartida. Servicios y condiciones de convivencia por acordar.',
+  (SELECT id FROM "user" WHERE email = 'carlos.mendoza@uhome.com')
 ),
 (
   'Habitación Universitaria Centro',
@@ -162,7 +174,8 @@ INSERT INTO property (
   400,
   true,
   'Habitación individual,Ambiente tranquilo,Cercanía al transporte',
-  'Contrato mínimo de tres meses. Consultar si los servicios están incluidos.'
+  'Contrato mínimo de tres meses. Consultar si los servicios están incluidos.',
+  (SELECT id FROM "user" WHERE email = 'carlos.mendoza@uhome.com')
 ),
 (
   'Apartaestudio Moderno Galerías',
@@ -175,7 +188,8 @@ INSERT INTO property (
   800,
   true,
   'Amoblado,Cocineta,Buena iluminación',
-  'Contrato mínimo de seis meses. Consultar depósito y servicios incluidos.'
+  'Contrato mínimo de seis meses. Consultar depósito y servicios incluidos.',
+  (SELECT id FROM "user" WHERE email = 'laura.gomez@uhome.com')
 ),
 (
   'Apartamento Familiar Salitre',
@@ -188,7 +202,8 @@ INSERT INTO property (
   3200,
   true,
   'Tres habitaciones,Conjunto cerrado,Zonas comunes',
-  'Contrato de vivienda sujeto a acuerdo con el arrendador. Consultar administración y servicios.'
+  'Contrato de vivienda sujeto a acuerdo con el arrendador. Consultar administración y servicios.',
+  (SELECT id FROM "user" WHERE email = 'laura.gomez@uhome.com')
 ),
 (
   'Habitación con Baño Privado Chapinero',
@@ -201,7 +216,8 @@ INSERT INTO property (
   700,
   true,
   'Baño privado,Cocina compartida,Espacio individual',
-  'Habitación en vivienda compartida. Confirmar duración del contrato y servicios incluidos.'
+  'Habitación en vivienda compartida. Confirmar duración del contrato y servicios incluidos.',
+  (SELECT id FROM "user" WHERE email = 'laura.gomez@uhome.com')
 ),
 (
   'Casa Amplia La Soledad',
@@ -214,7 +230,8 @@ INSERT INTO property (
   1100,
   false,
   'Cuatro habitaciones,Garaje,Zona de lavandería',
-  'Propiedad no disponible actualmente. Consultar condiciones con el arrendador cuando se publique nuevamente.'
+  'Propiedad no disponible actualmente. Consultar condiciones con el arrendador cuando se publique nuevamente.',
+  (SELECT id FROM "user" WHERE email = 'carlos.mendoza@uhome.com')
 ),
 (
   'Apartaestudio Económico Las Nieves',
@@ -227,7 +244,8 @@ INSERT INTO property (
   1800,
   true,
   'Económico,Espacio individual,Cercanía al transporte',
-  'Contrato sujeto a disponibilidad y acuerdo con el arrendador. Consultar depósito y servicios.'
+  'Contrato sujeto a disponibilidad y acuerdo con el arrendador. Consultar depósito y servicios.',
+  (SELECT id FROM "user" WHERE email = 'laura.gomez@uhome.com')
 );
 
 -- RELACIÓN ENTRE PROPIEDADES Y AMENIDADES

@@ -1,11 +1,15 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+
 import { InjectRepository } from '@nestjs/typeorm';
+
 import { Repository } from 'typeorm';
+
 import { Review } from './review.entity.js';
 import { Property } from '../properties/property.entity.js';
 import { CreateReviewDto } from './dto/create-review.dto.js';
@@ -18,6 +22,7 @@ export class ReviewsService {
   constructor(
     @InjectRepository(Review)
     private readonly reviewRepository: Repository<Review>,
+
     @InjectRepository(Property)
     private readonly propertyRepository: Repository<Property>,
   ) {}
@@ -30,13 +35,51 @@ export class ReviewsService {
     }
   }
 
+  private cleanComment(comment: unknown) {
+    if (typeof comment !== 'string' || !comment.trim()) {
+      throw new BadRequestException('Debes enviar comment');
+    }
+
+    return comment.trim();
+  }
+
+  private isUniqueError(error: unknown) {
+    const err = error as {
+      code?: string;
+      driverError?: { code?: string };
+    };
+
+    return (
+      err.code === '23505' ||
+      err.driverError?.code === '23505'
+    );
+  }
+
+  private async saveNewReview(review: Review) {
+    try {
+      return await this.reviewRepository.save(review);
+    } catch (error) {
+      if (this.isUniqueError(error)) {
+        throw new ConflictException(
+          'Ya escribiste una reseña para esta propiedad',
+        );
+      }
+
+      throw error;
+    }
+  }
+
   private cleanReview(review: Review) {
     const { user, ...rest } = review;
 
     return {
       ...rest,
       user: user
-        ? { id: user.id, username: user.username, fullName: user.fullName }
+        ? {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+          }
         : null,
     };
   }
@@ -45,13 +88,18 @@ export class ReviewsService {
     const review = await this.reviewRepository.findOneBy({ id });
 
     if (!review) {
-      throw new NotFoundException(`Review con id ${id} no encontrada`);
+      throw new NotFoundException(
+        `Review con id ${id} no encontrada`,
+      );
     }
 
     return review;
   }
 
-  private checkOwnerOrAdmin(review: Review, currentUser: AuthUser) {
+  private checkOwnerOrAdmin(
+    review: Review,
+    currentUser: AuthUser,
+  ) {
     if (
       currentUser.role !== RoleName.ADMIN &&
       review.userId !== currentUser.userId
@@ -62,31 +110,34 @@ export class ReviewsService {
     }
   }
 
-  async create(createReviewDto: CreateReviewDto, userId: number) {
+  async create(
+    createReviewDto: CreateReviewDto,
+    userId: number,
+  ) {
     if (!createReviewDto.propertyId) {
       throw new BadRequestException('Debes enviar propertyId');
     }
 
-    if (!createReviewDto.comment) {
-      throw new BadRequestException('Debes enviar comment');
-    }
+    const comment = this.cleanComment(createReviewDto.comment);
 
     this.validateRating(createReviewDto.rating);
 
     const property = await this.propertyRepository.findOneBy({
       id: createReviewDto.propertyId,
     });
+
     if (!property) {
       throw new NotFoundException('Propiedad no encontrada');
     }
 
     const review = this.reviewRepository.create({
       rating: createReviewDto.rating,
-      comment: createReviewDto.comment,
+      comment,
       propertyId: createReviewDto.propertyId,
       userId,
     });
-    const saved = await this.reviewRepository.save(review);
+
+    const saved = await this.saveNewReview(review);
 
     return this.findOne(saved.id);
   }
@@ -107,7 +158,9 @@ export class ReviewsService {
     });
 
     if (!review) {
-      throw new NotFoundException(`Review con id ${id} no encontrada`);
+      throw new NotFoundException(
+        `Review con id ${id} no encontrada`,
+      );
     }
 
     return this.cleanReview(review);
@@ -124,11 +177,14 @@ export class ReviewsService {
 
     if (updateReviewDto.rating !== undefined) {
       this.validateRating(updateReviewDto.rating);
+
       review.rating = updateReviewDto.rating;
     }
 
     if (updateReviewDto.comment !== undefined) {
-      review.comment = updateReviewDto.comment;
+      review.comment = this.cleanComment(
+        updateReviewDto.comment,
+      );
     }
 
     await this.reviewRepository.save(review);

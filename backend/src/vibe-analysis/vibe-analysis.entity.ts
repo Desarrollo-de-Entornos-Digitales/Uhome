@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+
 import { Property } from '../properties/property.entity.js';
 
 @Entity()
@@ -37,7 +38,7 @@ export class VibeAnalysis {
   @Column({ unique: true })
   propertyId: number;
 
-  @OneToOne(() => Property)
+  @OneToOne(() => Property, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'propertyId' })
   property: Property;
 }
